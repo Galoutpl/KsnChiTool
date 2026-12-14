@@ -1,12 +1,13 @@
 # KsnChiTool v2
 
 **Herramienta Ksn – Chi – SL y paleoperfiles fluviales**
-Carrera de Geología – Universidad Técnica Particular de Loja (UTPL)
+
+Carrera de Geología – Universidad Técnica Particular de Loja (UTPL)  
 Autor: Dr. Galo Guamán J.
 
 Aplicación de escritorio (Python + tkinter) que calcula el índice de pendiente normalizada del canal (*k*<sub>sn</sub>), la transformación χ y el índice de longitud–gradiente (SL) sobre toda una red de drenaje a partir de un DTM. También extrae perfiles de ríos individuales y reconstruye paleoperfiles fluviales.
 
-![Interfaz](docs/KsnChiTool_v2_interfaz.png)
+![Interfaz](docs/KsnChiTool_v2_interfaz.png?v=2)
 
 ## Funciones
 
