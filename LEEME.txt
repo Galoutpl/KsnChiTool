@@ -1,0 +1,49 @@
+KSN-CHI TOOL (v2) - Carrera de Geologia, UTPL - Dr. Galo Guamán J.
+
+Archivos
+  ksn_chi_core.py   motor de la red (sin cambios respecto a la version anterior)
+  perfil_rio.py     NUEVO: traza un rio, calcula su perfil y exporta la tabla
+  ksn_chi_gui.py    interfaz con dos pestanas
+  requirements.txt  librerias
+  build.bat         genera el .exe con PyInstaller (--onedir)
+
+Cambios en el motor (ksn_chi_core.py):
+  - El NoData del DTM (p. ej. -32767) ahora se excluye; antes se leia como una cota real.
+  - Relleno de depresiones "priority-flood" (Barnes et al., 2014) antes del D8 interno:
+    elimina sumideros y zonas planas. DTM de 4.4 millones de celdas: ~6 s.
+  - La busqueda de zonas planas solo revisa celdas sin salida (antes recorria todas
+    las cotas repetidas del DTM y podia tardar horas).
+
+Pestana 1 - Mapa de la red: igual que antes (shapefiles de puntos y lineas + CSV).
+
+Pestana 2 - Perfil de un rio:
+  1. Cargar el DTM y elegir la red (umbral de area o raster), como en la pestana 1.
+  2. Escribir la coordenada X/Y de la cabecera (mismo sistema que el DTM).
+     Opcional: X/Y de la salida; si se deja vacio, el rio llega a la salida de la red.
+  2b. O bien: elegir un shapefile de LINEAS de rios; se procesan todos (cabecera = extremo
+      mas alto de cada linea, salida = extremo mas bajo) con el nombre del campo indicado.
+  3. "Extraer perfil del rio". La red y chi se calculan una sola vez; los rios
+     siguientes de la misma sesion se extraen en segundos.
+  Salidas (en la carpeta indicada, con el nombre del rio):
+    <rio>_data.xlsx / .csv  Li, Zi, Chi, Ksn, Slope, Area_m2, X, Y
+                            (Li = distancia desde la cabecera; Chi medido desde la salida de la red)
+    <rio>_perfil.png        perfil longitudinal, chi-z, ksn-distancia y pendiente-area
+    <rio>_rio.shp           linea del rio para ArcMap/QGIS
+  Calculo de ksn y pendiente: media movil de la elevacion (51 celdas) y regresion
+  lineal con 20 celdas a cada lado (z~chi para ksn, z~distancia para la pendiente).
+  Validado contra la tabla del rio 36: diferencia mediana 0.008 %.
+  La tabla Excel es la entrada de la aplicacion PALEOPERFILES (parte 2).
+
+Para generar el .exe en Windows: doble clic en build.bat.
+
+Nota sobre A0: con A0 = 1 m2 (convencion de la literatura) chi y ksn salen en m y m^0.9.
+landspy calcula chi con el area en CELDAS; para reproducir esas tablas use A0 = area de una
+celda (9 m2 con un DTM de 3 m). Las cotas del paleoperfil (Zpaleo, Dz) no cambian con A0.
+
+ESCUDO: guarde el escudo de la UTPL como "escudo.png" (PNG, fondo transparente) en la carpeta del programa.
+Se muestra arriba a la izquierda; build.bat lo incluye dentro del .exe. Sin el archivo, el programa funciona igual.
+
+PESTANA 3 - PALEORRELIEVE (antes PALEOPERFILES, ahora integrado):
+Al extraer un rio en la pestana 2, su tabla pasa sola a la pestana 3. Escriba las cotas de los knickpoints,
+la divisoria y la cuenca, y pulse "Calcular paleoperfiles". Resultados en <carpeta del perfil>\PALEOPERFILES.
+Tambien puede cargar cualquier Excel con columnas Li, Zi, Chi (boton "...").

@@ -1,0 +1,9 @@
+numpy
+scipy
+rasterio
+pyshp
+pandas
+openpyxl
+matplotlib
+pyinstaller
+pillow
