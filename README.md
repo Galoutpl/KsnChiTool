@@ -92,8 +92,10 @@ Los antivirus corporativos suelen eliminar los `.exe` creados con PyInstaller (f
 
 ## Licencia y cómo citar
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25734586.svg)](https://doi.org/10.5281/zenodo.25734586)
+
 Licencia MIT (ver `LICENSE`). Si usa KsnChiTool en una publicación o tesis, cite:
 
-> Guamán Jaramillo, G. (2026). *KsnChiTool: Ksn–Chi–SL and fluvial paleoprofile tool* (versión 2.1.0) [Software]. Universidad Técnica Particular de Loja. https://github.com/Galoutpl/KsnChiTool
+> Guamán Jaramillo, G. (2026). *KsnChiTool: Ksn–Chi–SL and fluvial paleoprofile tool* (versión 2.1.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.25734586
 
 GitHub también ofrece la cita en APA y BibTeX con el botón **Cite this repository** (archivo `CITATION.cff`). Autor: Galo Guamán Jaramillo, ORCID [0000-0001-7854-8365](https://orcid.org/0000-0001-7854-8365).

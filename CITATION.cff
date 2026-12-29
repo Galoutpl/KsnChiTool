@@ -5,6 +5,7 @@ type: software
 version: 2.1.0
 date-released: 2026-12-28
 license: MIT
+doi: 10.5281/zenodo.25734586
 repository-code: "https://github.com/Galoutpl/KsnChiTool"
 authors:
   - family-names: "Guamán Jaramillo"
