@@ -33,7 +33,7 @@ def _num_lista(s):
 
 
 def _num(s):
-    s = s.strip()
+    s = s.strip().replace(",", ".")
     return float(s) if s else None
 
 
