@@ -17,7 +17,9 @@ Aplicación de escritorio (Python + tkinter) que calcula el índice de pendiente
 | **2 – Perfil de un río** | Extrae el perfil a partir de las coordenadas de la cabecera (o de un shapefile de líneas). Exporta una tabla Excel/CSV (Li, Zi, Chi, Ksn, Slope, Area_m2, X, Y), una figura (perfil longitudinal, χ–z, *k*<sub>sn</sub>–distancia, pendiente–área) y la línea del río en shapefile. |
 | **3 – Paleorrelieve** | Reconstruye paleoperfiles por regresión lineal de los segmentos relictos en el espacio χ–z y calcula Zpaleo y Δz (antes PALEOPERFILES). |
 
-![Perfil de prueba](docs/KsnChiTool_v2_perfil_prueba.png)
+Figura de la pestaña 2 (ejemplo con la quebrada Pailón, Qb_Pailon2): perfil longitudinal, perfil χ–z, *k*<sub>sn</sub> a lo largo del río y pendiente–distancia.
+
+![Perfil de un río (Qb_Pailon2)](docs/ejemplo_perfil_rio.png)
 
 ## Ejemplo: paleoperfil de la quebrada Pailón (Qb_Pailon2)
 

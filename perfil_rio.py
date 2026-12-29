@@ -176,7 +176,7 @@ def graficar_perfil(p, nombre, theta, ruta_png=None, npoints=20):
     a1.set_title("Longitudinal profile"); a1.set_xlabel("Distance (m)"); a1.set_ylabel("Elevation (m)")
     a1.text(0.4, 0.92, nombre, transform=a1.transAxes, ha="center", fontsize=10)
     a2.plot(p["Chi"], p["Zi"], "k", lw=1.5)
-    a2.set_title(f"χ–z profile (θ = {theta:.2f})"); a2.set_xlabel("χ (m)"); a2.set_ylabel("Elevación (m)")
+    a2.set_title(f"χ–z profile (θ = {theta:.2f})"); a2.set_xlabel("χ (m)"); a2.set_ylabel("Elevation (m)")
     a3.plot(p["Li"], p["Ksn"], "k", lw=1.5)
     a3.set_title(f"ksn profile ({npoints} points)"); a3.set_xlabel("Distance (m)"); a3.set_ylabel("ksn")
     ok = np.isfinite(p["Slope"]) & (p["Slope"] > 0) & (p["Li"] > 0)
