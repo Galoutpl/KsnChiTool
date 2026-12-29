@@ -43,7 +43,7 @@ El rango de Z paleo se obtiene recortando el tramo relicto por arriba o por abaj
 - Relleno de depresiones *priority-flood* (Barnes et al., 2014) y manejo de zonas planas.
 - **Breaching** opcional (distancia máxima en m, por defecto 50): antes del relleno abre un paso de menor costo a través de carreteras, terraplenes y diques donde cruza el río, en lugar de rellenar el embalse aguas arriba. Con 0 solo rellena.
 - **Ríos de referencia** opcionales (shapefile de líneas, p. ej. hidrografía 1:25 000): se excavan en el DTM ajustados al cauce real (camino de menor costo dentro de una tolerancia) para que el agua los siga aunque los cruce una vía, y se puede limitar la red a esos ríos y lo que está aguas abajo. Un **quemado** de profundidad configurable (5 m por defecto) baja el cauce solo para calcular el flujo, de modo que el agua prefiera el río a una vía o cuneta cercana; las cotas de χ, *k*<sub>sn</sub> y los perfiles no lo incluyen. El campo con el nombre del río se elige de una lista que se llena al indicar el shapefile.
-- En la pestaña 2, con un shapefile de ríos se puede **unir en un solo río los tramos con el mismo nombre** (un perfil continuo por río, de la cabecera más alta a la salida más baja). Las coordenadas aceptan punto o coma decimal.
+- En la pestaña 2, con un shapefile de ríos se puede **unir en un solo río los tramos con el mismo nombre** (un perfil continuo por río, de la cabecera más alta a la salida más baja). Las coordenadas aceptan punto o coma decimal. En la pestaña 3, varias cotas Kn se separan con punto y coma o espacio (por ejemplo `2289.2; 2459`); cada cota acepta punto o coma decimal.
 - Figura de paleoperfil con la nomenclatura *Modern Relief*, *Paleo Relief*, *Cumulative incision*, *Reconstructed profile* e *Intermediate landscape*.
 - Exclusión del NoData del DTM.
 - *k*<sub>sn</sub> y pendiente calculadas por regresión lineal en ventana móvil (z–χ y z–distancia).
@@ -88,14 +88,3 @@ Los antivirus corporativos suelen eliminar los `.exe` creados con PyInstaller (f
 1. Instale Python 3.12 (marque *Add python.exe to PATH*).
 2. Descargue el repositorio (*Code → Download ZIP*) y descomprímalo.
 3. Doble clic en `INSTALAR_Y_EJECUTAR.bat`. La primera vez crea un entorno `.venv` e instala las librerías; después abre el programa directamente.
-
-
-## Licencia y cómo citar
-
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25734586.svg)](https://doi.org/10.5281/zenodo.25734586)
-
-Licencia MIT (ver `LICENSE`). Si usa KsnChiTool en una publicación o tesis, cite:
-
-> Guamán Jaramillo, G. (2026). *KsnChiTool: Ksn–Chi–SL and fluvial paleoprofile tool* (versión 2.1.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.25734586
-
-GitHub también ofrece la cita en APA y BibTeX con el botón **Cite this repository** (archivo `CITATION.cff`). Autor: Galo Guamán Jaramillo, ORCID [0000-0001-7854-8365](https://orcid.org/0000-0001-7854-8365).

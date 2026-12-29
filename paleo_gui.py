@@ -2,6 +2,7 @@
 Lee la tabla de un rio (exportada por KsnChiTool: Li, Zi, Chi, Ksn, Slope, Area_m2),
 recibe las cotas de los knickpoints y calcula paleoperfiles, dz, paleorrelieve y tasas."""
 import os
+import re
 import threading
 import traceback
 import tkinter as tk
@@ -16,7 +17,19 @@ from paleo_plot import figura_paleo, leer_litologia, tabla_paleoperfil
 
 
 def _num_lista(s):
-    return [float(x) for x in s.replace(";", ",").split(",") if x.strip()]
+    """Lista de cotas. Separe con punto y coma, espacio o salto de linea.
+    Cada numero acepta punto o coma decimal (2290,84 = 2290.84).
+    Compatibilidad: si un numero ya trae punto decimal, la coma se toma como separador (2289.2,2459)."""
+    out = []
+    for tok in re.split(r"[;\s]+", s.strip()):
+        tok = tok.strip(",")
+        if not tok:
+            continue
+        if "." in tok:
+            out += [float(x) for x in tok.split(",") if x.strip()]
+        else:
+            out.append(float(tok.replace(",", ".")))
+    return out
 
 
 def _num(s):
@@ -38,7 +51,7 @@ class PaleoPanel(ttk.Frame):
             ("rio", "Nombre / codigo del rio", None),
             ("cuenca", "Cuenca", None),
             ("afluente", "Afluente de (vacio si es rio principal)", None),
-            ("kn", "Cotas de knickpoints (m), separadas por coma", None),
+            ("kn", "Cotas de knickpoints (m), separadas por punto y coma o espacio", None),
             ("zdiv", "Cota de la divisoria (m) (vacio = maxima del perfil)", None),
             ("edad", "Edad del paleopaisaje (ka) (opcional, para la tasa)", None),
             ("excluir", "Kn a EXCLUIR (cotas; litologia/represamiento)", None),
@@ -48,7 +61,7 @@ class PaleoPanel(ttk.Frame):
         ]
         if columnas == 2:                      # version compacta (pestana de KsnChiTool)
             cortos = {"tabla": "Tabla del rio (xlsx/csv)", "hoja": "Hoja de Excel", "rio": "Rio",
-                      "cuenca": "Cuenca", "afluente": "Afluente de", "kn": "Cotas Kn (m), con comas",
+                      "cuenca": "Cuenca", "afluente": "Afluente de", "kn": "Cotas Kn (m), separe con ;",
                       "zdiv": "Cota divisoria (m)", "edad": "Edad (ka, opcional)", "excluir": "Kn a EXCLUIR",
                       "forzar": "Kn a FORZAR", "lito": "Litologia (opcional)", "salida": "Carpeta de salida"}
             orden = ["tabla", "kn", "rio", "zdiv", "cuenca", "edad", "afluente", "excluir", "hoja", "forzar",
@@ -119,7 +132,7 @@ class PaleoPanel(ttk.Frame):
             p = dict(kn=_num_lista(g["kn"]), zdiv=_num(g["zdiv"]), edad=_num(g["edad"]),
                      exc=_num_lista(g["excluir"]), frz=_num_lista(g["forzar"]))
         except ValueError:
-            messagebox.showerror("Error", "Revise los numeros (use punto decimal y comas entre cotas).")
+            messagebox.showerror("Error", "Revise los numeros (separe las cotas con punto y coma o espacio; punto o coma decimal).")
             return
         self.log.delete("1.0", "end")
         self._escribir("Calculando...")

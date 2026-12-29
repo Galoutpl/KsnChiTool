@@ -122,6 +122,10 @@ def analizar_knickpoints(df, cotas_kn, z_div=None, edad_ka=None, excluir=(), for
     z_out, c_out = z[-1], c[-1]
     z_div = float(np.max(z)) if z_div is None else float(z_div)
     kns = sorted(set(float(k) for k in cotas_kn), reverse=True)          # de arriba hacia abajo
+    for k in kns:
+        if k > float(np.max(z)) + 50.0:
+            raise ValueError(f"La cota Kn {k:g} m esta muy por encima del punto mas alto del perfil "
+                             f"({np.max(z):.1f} m). Revise el numero (separe cotas con ; y use punto o coma decimal).")
     idx = [_idx_cota(z, k) for k in kns]
     bases = []
     for k, i in enumerate(idx):

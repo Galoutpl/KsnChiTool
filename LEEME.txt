@@ -83,7 +83,7 @@ NOVEDAD (v2.1) - RIOS DE REFERENCIA (hidrografia existente, opcional)
     referencia"); la pestana usa ese mismo campo y, si deja vacio su shapefile, los mismos rios. La casilla
     "Unir en un solo rio los tramos que tienen el mismo nombre" hace un perfil continuo por nombre (cabecera =
     extremo mas alto de todos sus tramos, salida = el mas bajo). Los tramos sin nombre salen uno por tramo.
-  - Coordenadas y demas numeros aceptan punto o coma decimal (en las cotas Kn use punto: la coma separa cotas).
+  - Coordenadas y demas numeros aceptan punto o coma decimal (en las cotas Kn, separe varias cotas con punto y coma o espacio: 2289.2; 2459).
   - FIGURA DE PALEOPERFIL: nomenclatura Modern Relief / Paleo Relief / Cumulative incision (antes Net surface
     uplift) / Reconstructed profile / Intermediate landscape; titulo del panel b "chi-z profile".
   - Si cierra el programa, los datos comunes no se guardan: vuelva a llenarlos antes de extraer un perfil.
