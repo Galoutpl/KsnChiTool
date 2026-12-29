@@ -48,7 +48,7 @@ def figura_paleo(df, res, paleo, nombre="River", z_div=None, geo=None, theta=0.4
     zps = [r["Z_paleo"] for r in usados]
     fig = Figure(figsize=(16, 7.4 if geo else 6.8))
     hr = [1, 0.13, 0.075] if geo else [1]
-    gs = fig.add_gridspec(len(hr), 2, height_ratios=hr, hspace=0.05, wspace=0.17)
+    gs = fig.add_gridspec(len(hr), 2, height_ratios=hr, hspace=0.05, wspace=0.24)
     lp = dict(arrowstyle="-|>", lw=1.0, mutation_scale=17, shrinkA=0, shrinkB=0)
     for col, chi in enumerate([False, True]):
         ax = fig.add_subplot(gs[0, col])
@@ -80,7 +80,7 @@ def figura_paleo(df, res, paleo, nombre="River", z_div=None, geo=None, theta=0.4
             ax.annotate("", xy=(xa, zp), xytext=(xa, zo), arrowprops={**lp, "color": "k"})
             ax.text(xa - sgn * 0.03 * span, zp + 0.55 * (zdiv - zp), "Paleo Relief", rotation=90, ha="center",
                     va="center", fontsize=14, color=BLUE)
-            ax.text(xa - sgn * 0.05 * span, zo + min(0.2 * rel, 0.5 * (zp - zo) + 0.12 * rel), "Net surface\nUplift",
+            ax.text(xa + sgn * 0.07 * span, zo + max(0.5 * (zp - zo), 0.12 * rel), "Cumulative\nincision",
                     rotation=90, ha="center", va="center", fontsize=14)
         if not chi:
             if lineas:
@@ -95,14 +95,17 @@ def figura_paleo(df, res, paleo, nombre="River", z_div=None, geo=None, theta=0.4
             ax.set_title("Longitudinal profile", fontsize=12)
             ax.set_xlabel("Distance (m)", fontsize=22, labelpad=1)
         else:
-            ax.text(0.96, 0.035, nombre, transform=ax.transAxes, ha="right", fontsize=14)
-            ax.set_title(f"Perfil Chi (θ={theta})", fontsize=12)
+            ax.text(0.915, 0.035, nombre, transform=ax.transAxes, ha="right", fontsize=14)
+            ax.set_title(f"χ–z profile (θ={theta})", fontsize=12)
             ax.set_xlabel("χ (m)", fontsize=22, labelpad=1)
         ax.set_ylabel("Elevation (m)", fontsize=19)
         ax.tick_params(labelsize=14)
         for s in ax.spines.values():
             s.set_linewidth(1.3)
-        ax.set_xlim(X.min() - 0.045 * span, X.max() + 0.06 * span)
+        if chi:                                # el lado exterior (salida) lleva la etiqueta 'Cumulative incision'
+            ax.set_xlim(X.min() - 0.13 * span, X.max() + 0.06 * span)
+        else:
+            ax.set_xlim(X.min() - 0.045 * span, X.max() + 0.13 * span)
         ax.set_ylim(zo - 0.045 * rel, zdiv + 0.035 * rel)
         ax.text(-0.04, 1.03, "(" + "ab"[col] + ")", transform=ax.transAxes, fontsize=26, weight="bold")
         if geo:

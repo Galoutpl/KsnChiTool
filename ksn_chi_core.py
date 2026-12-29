@@ -97,6 +97,320 @@ def rellenar_depresiones(dem, eps=1e-4, log=print):
     return out
 
 
+# ---------------------------------------------------------------------
+# Rios de referencia (hidrografia existente): excavar el DTM a lo largo del
+# cauce real y, opcionalmente, conservar solo esos rios en la red
+# ---------------------------------------------------------------------
+def _leer_rios_referencia(ruta_shp, campo):
+    """Lee un shapefile de lineas. Devuelve [(nombre, [array Nx2 por parte])]."""
+    import shapefile  # pyshp
+    rios = []
+    with shapefile.Reader(ruta_shp) as sf:
+        nombres = [f[0] for f in sf.fields[1:]]
+        idx = None
+        if campo:
+            for k, n in enumerate(nombres):
+                if n.lower() == campo.strip().lower():
+                    idx = k
+                    break
+        for k, sr in enumerate(sf.iterShapeRecords()):
+            shp = sr.shape
+            if shp.shapeType not in (3, 13, 23) or len(shp.points) < 2:
+                continue
+            nombre = str(sr.record[idx]).strip() if idx is not None and sr.record[idx] not in (None, "") else f"rio_{k + 1}"
+            pts = np.array(shp.points, dtype=float)
+            cortes = list(shp.parts) + [len(pts)]
+            partes = [pts[cortes[i]:cortes[i + 1]] for i in range(len(cortes) - 1) if cortes[i + 1] - cortes[i] >= 2]
+            if partes:
+                rios.append((nombre, partes))
+    return rios, (idx is not None)
+
+
+def _linea_a_celdas(coords, transform, res, nrows, ncols):
+    """Celdas (fila, col) recorridas por una polilinea, muestreada cada media celda."""
+    segs = []
+    for a, b in zip(coords[:-1], coords[1:]):
+        n = max(2, int(np.ceil(np.hypot(*(b - a)) / (0.5 * res))) + 1)
+        segs.append(np.column_stack([np.linspace(a[0], b[0], n), np.linspace(a[1], b[1], n)]))
+    p = np.vstack(segs)
+    cols = np.floor((p[:, 0] - transform[2]) / transform[0]).astype(int)
+    rows = np.floor((p[:, 1] - transform[5]) / transform[4]).astype(int)
+    ok = (rows >= 0) & (rows < nrows) & (cols >= 0) & (cols < ncols)
+    rc = np.unique(np.column_stack([rows[ok], cols[ok]]), axis=0)
+    # conservar el orden a lo largo de la linea
+    orden = np.column_stack([rows[ok], cols[ok]])
+    _, first = np.unique(orden[:, 0] * ncols + orden[:, 1], return_index=True)
+    return orden[np.sort(first)] if len(first) else rc
+
+
+def _avisar_sistema_coordenadas(ruta_shp, crs, log):
+    """Avisa si el .prj de los rios no coincide con el del DTM (no se reproyecta)."""
+    import os
+    prj = os.path.splitext(ruta_shp)[0] + ".prj"
+    if crs is None or not os.path.exists(prj):
+        return
+    try:
+        from rasterio.crs import CRS
+        c2 = CRS.from_wkt(open(prj).read())
+        if c2 != crs:
+            log("AVISO: el sistema de coordenadas (.prj) de los rios NO coincide con el del DTM; "
+                "reproyecte los rios al sistema del DTM antes de usarlos.")
+    except Exception:
+        pass
+
+
+def quemar_rios_referencia(dem, transform, ruta_shp, campo="nam", tol_m=30.0, prof_m=5.0, log=print):
+    """Excava el DTM a lo largo del cauce real de cada rio de referencia.
+
+    Para cada linea busca, dentro de un corredor de +-tol_m, el camino de MENOR
+    COSTO (siguiendo el fondo del valle, no la linea dibujada, que a escala
+    1:25 000 puede estar desplazada decenas de metros) entre sus extremos, y
+    lo excava con pendiente siempre descendente hacia aguas abajo (la cabecera
+    es el extremo mas alto). Asi el agua sigue el rio aunque lo cruce una via.
+    Ademas baja el cauce `prof_m` metros respecto a su entorno ("quemado"), para que
+    el agua lo prefiera a una via o cuneta cercana. Ese desnivel se usa solo para
+    calcular el flujo: las cotas que se usan despues en chi, ksn y los perfiles no
+    lo incluyen. Devuelve (dem_para_flujo, mascara_corredor, desnivel_quemado)."""
+    import heapq
+    from scipy.spatial import cKDTree
+    nrows, ncols = dem.shape
+    res = abs(transform[0])
+    tol = max(1, int(round(tol_m / res)))
+    rios, hay_campo = _leer_rios_referencia(ruta_shp, campo)
+    if not hay_campo:
+        log(f"AVISO: el shapefile no tiene el campo '{campo}'; se numeran los rios.")
+    if not rios:
+        raise ValueError("El shapefile de rios de referencia no tiene lineas.")
+    out = dem.copy()
+    cerca = np.zeros(dem.shape, dtype=bool)
+    desnivel = np.zeros(dem.shape, dtype=np.float32)
+    dr_, dc_ = np.meshgrid(np.arange(-tol, tol + 1), np.arange(-tol, tol + 1), indexing="ij")
+    disco = (dr_ ** 2 + dc_ ** 2) <= tol ** 2
+    off_r, off_c = dr_[disco], dc_[disco]
+    vecinos = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+    n_ok = n_fuera = n_fallo = 0
+    prof_max_global = 0.0
+    for nombre, partes in rios:
+        for coords in partes:
+            celdas = _linea_a_celdas(coords, transform, res, nrows, ncols)
+            if len(celdas) < 2:
+                n_fuera += 1
+                continue
+            # corredor
+            rr = (celdas[:, 0][:, None] + off_r[None, :]).ravel()
+            cc = (celdas[:, 1][:, None] + off_c[None, :]).ravel()
+            ok = (rr >= 0) & (rr < nrows) & (cc >= 0) & (cc < ncols)
+            ids = np.unique(rr[ok] * ncols + cc[ok])
+            r, c = ids // ncols, ids % ncols
+            z = out[r, c]
+            val = ~np.isnan(z)
+            cerca[r, c] = True
+            if val.sum() < 2:
+                n_fuera += 1
+                continue
+            dist = cKDTree(celdas.astype(float)).query(np.column_stack([r, c]).astype(float))[0]
+            zmin = np.full(len(r), np.inf)
+            for a in range(-3, 4):
+                for b in range(-3, 4):
+                    v = out[np.clip(r + a, 0, nrows - 1), np.clip(c + b, 0, ncols - 1)]
+                    zmin = np.minimum(zmin, np.where(np.isnan(v), np.inf, v))
+            costo = 1.0 + 5.0 * np.clip(np.where(val, z, 0) - zmin, 0, 50) + 0.2 * dist
+            costo[~val] = np.inf
+            # extremos: celda mas baja del corredor cerca de cada extremo de la linea
+            def ajustar(extremo):
+                d = np.hypot(r - extremo[0], c - extremo[1])
+                cand = np.where((d <= tol) & val)[0]
+                return int(cand[np.argmin(z[cand])]) if len(cand) else None
+            i_a, i_b = ajustar(celdas[0]), ajustar(celdas[-1])
+            if i_a is None or i_b is None or i_a == i_b:
+                n_fallo += 1
+                continue
+            ini, fin = (i_a, i_b) if z[i_a] >= z[i_b] else (i_b, i_a)     # cabecera = extremo mas alto
+            pos = {int(k): j for j, k in enumerate(ids.tolist())}
+            dist_d = {ini: 0.0}
+            padre = {ini: -1}
+            hecho = set()
+            heap = [(0.0, ini)]
+            while heap:
+                g, u = heapq.heappop(heap)
+                if u in hecho:
+                    continue
+                hecho.add(u)
+                if u == fin:
+                    break
+                ru, cu = int(r[u]), int(c[u])
+                for da, db in vecinos:
+                    rn, cn = ru + da, cu + db
+                    if rn < 0 or cn < 0 or rn >= nrows or cn >= ncols:
+                        continue
+                    v = pos.get(rn * ncols + cn)
+                    if v is None or v in hecho or not np.isfinite(costo[v]):
+                        continue
+                    ng = g + costo[v] * (1.4142 if (da and db) else 1.0)
+                    if ng < dist_d.get(v, 1e300):
+                        dist_d[v] = ng
+                        padre[v] = u
+                        heapq.heappush(heap, (ng, v))
+            if fin not in hecho:
+                n_fallo += 1
+                log(f"  {nombre}: sin camino continuo dentro del corredor de {tol_m:g} m (se omite)")
+                continue
+            camino = []
+            u = fin
+            while u != -1:
+                camino.append(u)
+                u = padre[u]
+            camino.reverse()
+            pr, pc = r[camino], c[camino]
+            zp = out[pr, pc].copy()
+            nz = zp.copy()
+            cur = zp[0]
+            for k in range(1, len(zp)):
+                cur = min(zp[k], cur - 1e-4)           # nunca sube aguas abajo
+                nz[k] = cur
+            out[pr, pc] = nz - prof_m
+            desnivel[pr, pc] = np.maximum(desnivel[pr, pc], prof_m)
+            prof = float(np.max(zp - nz))
+            prof_max_global = max(prof_max_global, prof)
+            n_ok += 1
+            if prof > 10.0:
+                log(f"  AVISO {nombre}: se excavo hasta {prof:.1f} m (cruce de via o terraplen alto); revise el rio.")
+    log(f"Rios de referencia: {n_ok} tramos ajustados al cauce y quemados {prof_m:g} m (corredor +-{tol_m:g} m), "
+        f"{n_fuera} fuera del DTM, {n_fallo} sin ajuste. Excavacion maxima: {prof_max_global:.1f} m.")
+    if n_ok == 0:
+        raise ValueError("Ningun rio de referencia cae dentro del DTM. Revise que esten en el mismo sistema de "
+                         "coordenadas que el DTM.")
+    return out, cerca, desnivel
+
+
+def conservar_solo_rios_referencia(streams, d8, dem, cerca, log=print):
+    """Deja en la red solo las celdas de canal dentro del corredor de los rios de
+    referencia y todo lo que esta aguas abajo de ellas (hasta la salida). Elimina
+    los canales que corren por vias o cunetas y no estan en la hidrografia."""
+    nrows, ncols = streams.shape
+    sc = np.flatnonzero(streams.ravel() == 1)
+    n0 = len(sc)
+    lut_r = np.zeros(256, dtype=np.int64)
+    lut_c = np.zeros(256, dtype=np.int64)
+    lut_v = np.zeros(256, dtype=bool)
+    for cod, (dr, dc) in CONVENCION_ESTANDAR.items():
+        lut_r[cod], lut_c[cod], lut_v[cod] = dr, dc, True
+    d = np.clip(d8.ravel()[sc].astype(np.int64), 0, 255)
+    rows, cols = sc // ncols, sc % ncols
+    rr, cc = rows + lut_r[d], cols + lut_c[d]
+    ok = lut_v[d] & (rr >= 0) & (rr < nrows) & (cc >= 0) & (cc < ncols)
+    ds = np.where(ok, rr * ncols + cc, -1)
+    pos = np.searchsorted(sc, ds)
+    pos = np.where((ds >= 0) & (pos < n0) & (sc[np.clip(pos, 0, n0 - 1)] == ds), pos, -1)
+    marca = cerca.ravel()[sc].copy()
+    orden = np.argsort(-dem.ravel()[sc])                # de arriba hacia abajo
+    ml = marca.tolist(); pl = pos.tolist()
+    for i in orden.tolist():
+        if ml[i]:
+            j = pl[i]
+            if j >= 0:
+                ml[j] = True
+    marca = np.array(ml, dtype=bool)
+    nuevo = np.zeros(streams.size, dtype=streams.dtype)
+    nuevo[sc[marca]] = 1
+    log(f"Red limitada a los rios de referencia (y aguas abajo): {int(marca.sum())} de {n0} celdas de canal conservadas.")
+    return nuevo.reshape(streams.shape)
+
+
+def romper_depresiones(dem, res_xy, dist_max_m, log=print):
+    """Rompimiento de depresiones por camino de menor costo ("breaching",
+    en la linea de Lindsay, 2016), para aplicar ANTES del relleno.
+
+    Para cada sumidero (celda cuyos 8 vecinos son todos mas altos), busca el
+    camino de menor costo hacia una celda mas baja o hacia el borde/NoData,
+    dentro de `dist_max_m`, y excava ese camino con pendiente descendente
+    continua. Asi un terraplen (carretera, dique) se atraviesa por donde pasa
+    el rio, en vez de rellenar todo el embalse aguas arriba. Los sumideros
+    sin salida dentro de la distancia maxima se dejan para el relleno
+    posterior. Las celdas NaN (NoData) se tratan como salida."""
+    import heapq
+    R = max(1, int(round(float(dist_max_m) / float(res_xy))))
+    z = np.pad(dem.astype(np.float64), 1, constant_values=np.nan)
+    nc2 = z.shape[1]
+    valid = ~np.isnan(z)
+    mn = np.full(z.shape, np.inf)
+    hay_nan = np.zeros(z.shape, dtype=bool)
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            if dr or dc:
+                s_ = np.roll(np.roll(z, dr, 0), dc, 1)
+                hay_nan |= np.isnan(s_)
+                mn = np.minimum(mn, np.where(np.isnan(s_), np.inf, s_))
+    es_sumidero = valid & ~hay_nan & (z < mn)
+    sumideros = np.where(es_sumidero.ravel())[0]
+    n_sum = int(len(sumideros))
+    zl = z.ravel().tolist()
+    sumideros = sorted(sumideros.tolist(), key=lambda c: zl[c])   # de abajo hacia arriba
+    offs = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+    offl = [dr * nc2 + dc for dr, dc in offs]
+    pesos = [1.4142 if (dr and dc) else 1.0 for dr, dc in offs]
+    n_rotos = n_celdas = 0
+    push, pop = heapq.heappush, heapq.heappop
+    for p in sumideros:
+        zp = zl[p]
+        if any(np.isnan(zl[p + o]) or zl[p + o] <= zp for o in offl):
+            continue                                   # ya lo resolvio una excavacion anterior
+        rp, cp = divmod(p, nc2)
+        g = {p: 0.0}
+        padre = {p: -1}
+        cerrado = set()
+        heap = [(0.0, p)]
+        meta = None
+        while heap:
+            costo, c = pop(heap)
+            if c in cerrado:
+                continue
+            cerrado.add(c)
+            zc = zl[c]
+            if c != p and (zc != zc or zc < zp):       # celda mas baja, o NoData: salida
+                meta = c
+                break
+            if zc != zc:
+                continue
+            rc, cc = divmod(c, nc2)
+            for o, (dr, dc), w in zip(offl, offs, pesos):
+                nb = c + o
+                rn, cn = rc + dr, cc + dc
+                if abs(rn - rp) > R or abs(cn - cp) > R or rn < 0 or cn < 0 or rn >= z.shape[0] or cn >= nc2:
+                    continue
+                if nb in cerrado:
+                    continue
+                zn = zl[nb]
+                paso = (max(zn - zp, 0.0) if zn == zn else 0.0) + 1e-4 * w
+                ng = costo + paso
+                if ng < g.get(nb, 1e300):
+                    g[nb] = ng
+                    padre[nb] = c
+                    push(heap, (ng, nb))
+        if meta is None:
+            continue                                   # sin salida dentro de la distancia: lo rellena el priority-flood
+        camino = []
+        c = meta
+        while c != -1:
+            camino.append(c)
+            c = padre[c]
+        camino.reverse()                               # sumidero -> ... -> meta
+        n = len(camino) - 1
+        zmeta = zl[meta]
+        zfin = zmeta if zmeta == zmeta else zp - 1e-3 * n
+        for i in range(1, n):
+            linea = zp - (zp - zfin) * i / n
+            if zl[camino[i]] > linea:
+                zl[camino[i]] = linea
+                n_celdas += 1
+        n_rotos += 1
+    out = np.array(zl).reshape(z.shape)[1:-1, 1:-1]
+    out[np.isnan(dem)] = np.nan
+    log(f"Breaching (distancia maxima {dist_max_m:g} m = {R} celdas): {n_rotos} de {n_sum} sumideros "
+        f"abiertos, {n_celdas} celdas excavadas.")
+    return out
+
+
 def calcular_d8_y_flow_accum_desde_dem(dem, res_xy, log=print, max_iter_planas=2000):
     """Calcula D8 (metodo de maxima pendiente) y acumulacion de flujo (en
     numero de celdas) directamente desde un DTM ya corregido (Fill), sin
@@ -293,7 +607,9 @@ def calcular_d8_y_flow_accum_desde_dem(dem, res_xy, log=print, max_iter_planas=2
 
 def cargar_rasters(ruta_dem, ruta_d8=None, ruta_flow_accum=None, ruta_streams=None,
                     unidad_flow_accum="km2", umbral_canal_km2=None,
-                    calcular_d8_interno=False, rellenar=True, log=print):
+                    calcular_d8_interno=False, rellenar=True, breach_dist_m=0.0,
+                    rios_ref=None, campo_rios="nam", tol_rios_m=30.0, solo_rios_ref=False,
+                    prof_quemado_m=5.0, log=print):
     """Lee los rasters y devuelve arrays numpy + metadatos comunes.
 
     Si `calcular_d8_interno=True`, el D8 y la acumulacion de flujo se
@@ -314,14 +630,28 @@ def cargar_rasters(ruta_dem, ruta_d8=None, ruta_flow_accum=None, ruta_streams=No
     if nodata_dem is not None:
         dem[dem == nodata_dem] = np.nan
     dem[dem < -1000] = np.nan
+    dem_original = dem.copy()
     n_nan = int(np.isnan(dem).sum())
     if n_nan:
         log(f"DTM: {n_nan} celdas sin datos (NoData) excluidas del analisis.")
 
+    cerca_rios = None
+    desnivel_quemado = None
+    if rios_ref and not calcular_d8_interno:
+        log("AVISO: los rios de referencia solo se usan con el calculo interno de D8; se ignoran.")
+        rios_ref = None
     if calcular_d8_interno:
+        if rios_ref:
+            _avisar_sistema_coordenadas(rios_ref, crs, log)
+            dem, cerca_rios, desnivel_quemado = quemar_rios_referencia(dem, transform, rios_ref, campo_rios, tol_rios_m,
+                                                                       prof_quemado_m, log=log)
+        if breach_dist_m and breach_dist_m > 0:
+            dem = romper_depresiones(dem, res_xy, breach_dist_m, log=log)
         if rellenar:
             dem = rellenar_depresiones(dem, log=log)
         d8, flow_accum_raw = calcular_d8_y_flow_accum_desde_dem(dem, res_xy, log=log)
+        if desnivel_quemado is not None:
+            dem = dem + desnivel_quemado       # las cotas para chi/ksn/perfiles no incluyen el desnivel del quemado
         unidad_flow_accum = "celdas"  # el calculo interno siempre da conteo de celdas
     else:
         with rasterio.open(ruta_d8) as src:
@@ -358,8 +688,10 @@ def cargar_rasters(ruta_dem, ruta_d8=None, ruta_flow_accum=None, ruta_streams=No
         streams = (flow_accum_km2 >= umbral_canal_km2).astype(np.int32)
     else:
         raise ValueError("Debe proporcionar 'ruta_streams' o 'umbral_canal_km2'.")
+    if solo_rios_ref and cerca_rios is not None:
+        streams = conservar_solo_rios_referencia(streams, d8, dem, cerca_rios, log=log)
 
-    return dict(dem=dem, d8=d8, flow_accum_m2=flow_accum_m2, streams=streams,
+    return dict(dem=dem, dem_original=dem_original, d8=d8, flow_accum_m2=flow_accum_m2, streams=streams,
                 transform=transform, crs=crs, res_xy=res_xy)
 
 
@@ -612,6 +944,47 @@ def calcular_ksn(topo, chi, ventana_ksn_m=250.0, ventana_suavizado=15,
     return ksn
 
 
+def exportar_dem_modificado(datos, carpeta_salida, log=print):
+    """Guarda dem_modificacion.tif = DTM usado - DTM original (m).
+    Negativo: celdas excavadas por el breaching. Positivo: celdas elevadas por el
+    relleno de depresiones / zonas planas. 0 (transparente): sin cambio. Sirve para ver
+    donde se altero el DTM antes de calcular el flujo."""
+    import os
+    dem, orig = datos.get("dem"), datos.get("dem_original")
+    if dem is None or orig is None or dem.shape != orig.shape:
+        return None
+    dif = (dem - orig).astype(np.float32)
+    dif[np.abs(dif) < 5e-4] = 0.0                 # el epsilon del relleno (1e-4 m) no cuenta como cambio
+    n_exc, n_ele = int((dif < 0).sum()), int((dif > 0).sum())
+    dif[np.isnan(dif)] = -9999.0
+    os.makedirs(carpeta_salida, exist_ok=True)
+    ruta = os.path.join(carpeta_salida, "dem_modificacion.tif")
+    perfil = dict(driver="GTiff", height=dif.shape[0], width=dif.shape[1], count=1, dtype="float32",
+                  transform=datos["transform"], nodata=-9999.0, compress="deflate")
+    if datos.get("crs") is not None:
+        perfil["crs"] = datos["crs"]
+    with rasterio.open(ruta, "w", **perfil) as dst:
+        dst.write(dif, 1)
+    log(f"DTM modificado guardado en {ruta}: {n_exc} celdas excavadas (negativo) y {n_ele} elevadas (positivo) "
+        f"respecto al DTM original.")
+    return ruta
+
+
+def borrar_shapefile_previo(ruta_shp):
+    """Elimina los archivos de un shapefile existente (.shp .shx .dbf .prj .cpg).
+    Con pyshp 3.x, abrir un Writer sobre un shapefile ya existente intenta
+    ANADIR registros y falla; asi una corrida repetida en la misma carpeta
+    sobrescribe los resultados anteriores."""
+    import os
+    base = os.path.splitext(ruta_shp)[0]
+    for ext in (".shp", ".shx", ".dbf", ".prj", ".cpg"):
+        try:
+            if os.path.exists(base + ext):
+                os.remove(base + ext)
+        except OSError as ex:
+            raise OSError(f"No se pudo sobrescribir {base + ext}: cierrelo en ArcGIS/QGIS y vuelva a intentar. ({ex})")
+
+
 def exportar_resultados(topo, chi, SL, ksn, carpeta_salida, log=print, exportar_lineas=True):
     """Exporta shapefile de puntos + CSV con chi, SL, ksn para toda la red.
     Si exportar_lineas=True, tambien exporta un shapefile de LINEAS (cada
@@ -631,6 +1004,7 @@ def exportar_resultados(topo, chi, SL, ksn, carpeta_salida, log=print, exportar_
     ys = transform[5] + (rows + 0.5) * transform[4]
 
     ruta_shp = os.path.join(carpeta_salida, "ksn_chi_SL_puntos.shp")
+    borrar_shapefile_previo(ruta_shp)
     with shapefile.Writer(ruta_shp, shapeType=shapefile.POINT) as w:
         w.field("elev", "N", decimal=3)
         w.field("area_m2", "N", decimal=3)
@@ -672,6 +1046,7 @@ def exportar_resultados(topo, chi, SL, ksn, carpeta_salida, log=print, exportar_
         idx_to = downstream_local[idx_from]
 
         ruta_shp_lineas = os.path.join(carpeta_salida, "ksn_chi_SL_lineas.shp")
+        borrar_shapefile_previo(ruta_shp_lineas)
         with shapefile.Writer(ruta_shp_lineas, shapeType=shapefile.POLYLINE) as w:
             w.field("elev", "N", decimal=3)
             w.field("area_m2", "N", decimal=3)
@@ -702,7 +1077,9 @@ def ejecutar_analisis_completo(ruta_dem, carpeta_salida, ruta_d8=None, ruta_flow
                                  ruta_streams=None, umbral_canal_km2=None,
                                  theta_ref=0.45, A0=1.0,
                                  ventana_ksn_m=250.0, paso_muestreo_ksn=20,
-                                 unidad_flow_accum="km2", calcular_d8_interno=False, log=print):
+                                 unidad_flow_accum="km2", calcular_d8_interno=False, breach_dist_m=0.0,
+                                 rios_ref=None, campo_rios="nam", tol_rios_m=30.0, solo_rios_ref=False,
+                                 prof_quemado_m=5.0, log=print):
     """Funcion de conveniencia: corre todo el pipeline de punta a punta.
 
     Se debe proporcionar `ruta_streams` (raster binario ya preparado) O
@@ -714,8 +1091,15 @@ def ejecutar_analisis_completo(ruta_dem, carpeta_salida, ruta_d8=None, ruta_flow
     """
     datos = cargar_rasters(ruta_dem, ruta_d8, ruta_flow_accum, ruta_streams,
                             unidad_flow_accum, umbral_canal_km2,
-                            calcular_d8_interno=calcular_d8_interno, log=log)
+                            calcular_d8_interno=calcular_d8_interno, breach_dist_m=breach_dist_m,
+                            rios_ref=rios_ref, campo_rios=campo_rios, tol_rios_m=tol_rios_m,
+                            solo_rios_ref=solo_rios_ref, prof_quemado_m=prof_quemado_m, log=log)
     topo = construir_topologia(datos, log=log)
+    if calcular_d8_interno:
+        try:
+            exportar_dem_modificado(datos, carpeta_salida, log=log)
+        except Exception as ex:                      # no debe detener el analisis principal
+            log(f"AVISO: no se pudo guardar dem_modificacion.tif ({ex})")
     chi = calcular_chi(topo, theta_ref=theta_ref, A0=A0, log=log)
     dist_from_source, SL = calcular_dist_from_source_y_SL(topo, log=log)
     ksn = calcular_ksn(topo, chi, ventana_ksn_m=ventana_ksn_m, paso_muestreo=paso_muestreo_ksn, log=log)

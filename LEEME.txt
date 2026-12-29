@@ -47,3 +47,43 @@ PESTANA 3 - PALEORRELIEVE (antes PALEOPERFILES, ahora integrado):
 Al extraer un rio en la pestana 2, su tabla pasa sola a la pestana 3. Escriba las cotas de los knickpoints,
 la divisoria y la cuenca, y pulse "Calcular paleoperfiles". Resultados en <carpeta del perfil>\PALEOPERFILES.
 Tambien puede cargar cualquier Excel con columnas Li, Zi, Chi (boton "...").
+
+
+NOVEDAD (v2.1) - BREACHING y correccion al exportar
+  - Campo "Breaching: distancia maxima (m)" en los datos comunes (valor inicial 50; 0 = solo rellenar, como antes).
+    Antes del relleno de depresiones, cada sumidero busca el camino de menor costo hacia una celda mas baja dentro de
+    esa distancia y lo excava. Sirve para carreteras y terraplenes que cortan un rio en el DTM. Solo actua con el
+    calculo interno de D8. Usar una distancia algo mayor que el ancho de la via (p. ej. 50 m con DTM de 3 m).
+  - Con D8 interno se guarda tambien dem_modificacion.tif (DTM usado - DTM original): negativo = excavado por el
+    breaching, positivo = elevado por el relleno. Sirve para revisar donde se altero el DTM.
+    Los resultados cambian respecto a v2.0 donde habia carreteras o diques; para reproducir v2.0 ponga 0.
+  - Al volver a correr en la misma carpeta de salida, los shapefiles anteriores se sobrescriben (antes fallaba con
+    pyshp 3.x). Si estan abiertos en ArcGIS/QGIS, cierrelos antes.
+
+
+NOVEDAD (v2.1) - RIOS DE REFERENCIA (hidrografia existente, opcional)
+  - En los datos comunes: "Rios de referencia (shapefile)", "Campo con el nombre del rio" (valor inicial nam) y
+    "Tolerancia de ajuste al cauce (m)" (valor inicial 30). Shapefile de LINEAS en el mismo sistema de coordenadas
+    del DTM (si hay .prj distinto, el registro lo avisa; el programa no reproyecta). Solo con D8 interno.
+  - Para cada linea, el programa busca el camino de menor costo dentro de un corredor de +-tolerancia (sigue el fondo
+    del valle, no la linea dibujada, que a escala 1:25 000 puede estar desplazada) y lo excava con pendiente siempre
+    descendente hacia aguas abajo (la cabecera es el extremo mas alto). Asi el agua sigue el rio aunque lo cruce una via.
+    El registro avisa si la excavacion supera 10 m (cruce de via o terraplen alto): revise ese rio.
+  - Casilla "Mantener solo los canales de esos rios y lo que esta aguas abajo": descarta de la red los canales que
+    no estan en la hidrografia (por ejemplo los que corren por cunetas de vias). Tambien descarta afluentes reales que
+    no esten dibujados en el shapefile. Quedan los canales dentro del corredor, que incluye tramos laterales cortos.
+  - dem_modificacion.tif muestra tambien lo excavado por los rios de referencia.
+
+  - "Profundidad de quemado del cauce (m)" (valor inicial 5): baja el cauce ajustado esa cantidad respecto a su
+    entorno para que el agua lo prefiera a una via o cuneta mas baja. Sin esto la linea solo evitaba subidas y el
+    agua podia seguir por la via. El desnivel se usa solo para calcular la direccion del flujo: las cotas de
+    chi, ksn y los perfiles NO lo incluyen (solo se baja lo necesario para que el cauce no suba aguas abajo).
+
+  - PESTANA 2 con shapefile: el campo con el nombre del rio se elige en una lista (arriba, junto a "Rios de
+    referencia"); la pestana usa ese mismo campo y, si deja vacio su shapefile, los mismos rios. La casilla
+    "Unir en un solo rio los tramos que tienen el mismo nombre" hace un perfil continuo por nombre (cabecera =
+    extremo mas alto de todos sus tramos, salida = el mas bajo). Los tramos sin nombre salen uno por tramo.
+  - Coordenadas y demas numeros aceptan punto o coma decimal (en las cotas Kn use punto: la coma separa cotas).
+  - FIGURA DE PALEOPERFIL: nomenclatura Modern Relief / Paleo Relief / Cumulative incision (antes Net surface
+    uplift) / Reconstructed profile / Intermediate landscape; titulo del panel b "chi-z profile".
+  - Si cierra el programa, los datos comunes no se guardan: vuelva a llenarlos antes de extraer un perfil.

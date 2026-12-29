@@ -176,7 +176,7 @@ def graficar_perfil(p, nombre, theta, ruta_png=None, npoints=20):
     a1.set_title("Longitudinal profile"); a1.set_xlabel("Distance (m)"); a1.set_ylabel("Elevation (m)")
     a1.text(0.4, 0.92, nombre, transform=a1.transAxes, ha="center", fontsize=10)
     a2.plot(p["Chi"], p["Zi"], "k", lw=1.5)
-    a2.set_title(f"Perfil Chi (Θ = {theta:.2f})"); a2.set_xlabel("χ (m)"); a2.set_ylabel("Elevación (m)")
+    a2.set_title(f"χ–z profile (θ = {theta:.2f})"); a2.set_xlabel("χ (m)"); a2.set_ylabel("Elevación (m)")
     a3.plot(p["Li"], p["Ksn"], "k", lw=1.5)
     a3.set_title(f"ksn profile ({npoints} points)"); a3.set_xlabel("Distance (m)"); a3.set_ylabel("ksn")
     ok = np.isfinite(p["Slope"]) & (p["Slope"] > 0) & (p["Li"] > 0)
@@ -199,6 +199,8 @@ def exportar_perfil(p, carpeta, nombre, crs=None, log=print):
     df.to_excel(ruta_xlsx, index=False, sheet_name=nombre[:31])
     df.to_csv(base + "_data.csv", index=False)
     # linea del rio (shapefile)
+    from ksn_chi_core import borrar_shapefile_previo
+    borrar_shapefile_previo(base + "_rio.shp")
     with shapefile.Writer(base + "_rio.shp", shapeType=shapefile.POLYLINE) as w:
         w.field("nombre", "C", size=60)
         w.field("long_m", "N", decimal=1)
@@ -237,25 +239,59 @@ def analizar_rio(topo, chi_red, x_cab, y_cab, nombre, carpeta, theta=0.45,
     return dict(perfil=p, fig=fig, ruta_png=ruta_png, ruta_xlsx=ruta_xlsx)
 
 
-def leer_rios_shapefile(ruta_shp, ruta_dem, campo_nombre=None):
+def leer_rios_shapefile(ruta_shp, ruta_dem, campo_nombre=None, unir_por_nombre=True):
     """Lee un shapefile de lineas de rios y devuelve [(nombre, (x_cab, y_cab), (x_sal, y_sal))].
-    La cabecera es el extremo mas alto de cada linea segun el DTM."""
+    La cabecera es el extremo mas alto de cada linea segun el DTM. Con unir_por_nombre=True, los tramos que
+    comparten el mismo nombre forman UN solo rio: cabecera = el extremo mas alto de todos sus tramos y salida =
+    el mas bajo; el perfil sigue la red entre ambos, asi que cubre todos los tramos intermedios."""
     import shapefile
     import rasterio
     r = shapefile.Reader(ruta_shp)
     campos = [f[0] for f in r.fields[1:]]
     if campo_nombre is None or campo_nombre not in campos:
         texto = [f[0] for f in r.fields[1:] if f[1] == "C"]
-        campo_nombre = "name" if "name" in campos else (texto[0] if texto else None)
+        pref = [c for c in campos if c.lower() in ("nam", "nombre", "name", "nome")]
+        campo_nombre = pref[0] if pref else (texto[0] if texto else None)
+    import math
+    sin_nombre = ("", "none", "nan", "null", "0", "-")
     rios = []
+    grupos = {}          # nombre -> [(z, punto), ...] de los extremos de todos sus tramos
+    orden = []
     with rasterio.open(ruta_dem) as src:
+        nd = src.nodata
         for k, sr in enumerate(r.iterShapeRecords()):
             pts = sr.shape.points
             if len(pts) < 2:
                 continue
-            z0, z1 = [v[0] for v in src.sample([pts[0], pts[-1]])]
-            cab, sal = (pts[0], pts[-1]) if z0 >= z1 else (pts[-1], pts[0])
-            nombre = str(sr.record[campo_nombre]) if campo_nombre else f"Rio_{k + 1}"
-            nombre = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in nombre.strip()) or f"Rio_{k + 1}"
+            z0, z1 = [float(v[0]) for v in src.sample([pts[0], pts[-1]])]
+            z0 = math.nan if (nd is not None and z0 == nd) else z0
+            z1 = math.nan if (nd is not None and z1 == nd) else z1
+            crudo = str(sr.record[campo_nombre]).strip() if campo_nombre else ""
+            if unir_por_nombre and crudo.lower() not in sin_nombre:
+                if crudo not in grupos:
+                    grupos[crudo] = []
+                    orden.append(crudo)
+                grupos[crudo] += [(z0, pts[0]), (z1, pts[-1])]
+                continue
+            cab, sal = (pts[0], pts[-1]) if not (z0 < z1) else (pts[-1], pts[0])
+            nombre = crudo if (campo_nombre and crudo) else f"Rio_{k + 1}"
+            nombre = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in nombre) or f"Rio_{k + 1}"
             rios.append((nombre, cab, sal))
-    return rios, campo_nombre
+    for crudo in orden:
+        ext = [(z, p) for z, p in grupos[crudo] if not math.isnan(z)] or grupos[crudo]
+        cab = max(ext, key=lambda t: (t[0] if not math.isnan(t[0]) else -1e9))[1]
+        sal = min(ext, key=lambda t: (t[0] if not math.isnan(t[0]) else 1e9))[1]
+        nombre = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in crudo) or "Rio"
+        rios.append((nombre, cab, sal))
+    # nombres repetidos (varios tramos con el mismo nombre o campo sin nombres propios): se numeran para que
+    # cada rio tenga sus propios archivos y no se sobrescriban
+    from collections import Counter
+    cuenta = Counter(n for n, _, _ in rios)
+    visto = Counter()
+    unicos = []
+    for n, cab, sal in rios:
+        if cuenta[n] > 1:
+            visto[n] += 1
+            n = f"{n}_{visto[n]:03d}"
+        unicos.append((n, cab, sal))
+    return unicos, campo_nombre
