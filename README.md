@@ -88,3 +88,12 @@ Los antivirus corporativos suelen eliminar los `.exe` creados con PyInstaller (f
 1. Instale Python 3.12 (marque *Add python.exe to PATH*).
 2. Descargue el repositorio (*Code → Download ZIP*) y descomprímalo.
 3. Doble clic en `INSTALAR_Y_EJECUTAR.bat`. La primera vez crea un entorno `.venv` e instala las librerías; después abre el programa directamente.
+
+
+## Licencia y cómo citar
+
+Licencia MIT (ver `LICENSE`). Si usa KsnChiTool en una publicación o tesis, cite:
+
+> Guamán Jaramillo, G. (2026). *KsnChiTool: Ksn–Chi–SL and fluvial paleoprofile tool* (versión 2.1.0) [Software]. Universidad Técnica Particular de Loja. https://github.com/Galoutpl/KsnChiTool
+
+GitHub también ofrece la cita en APA y BibTeX con el botón **Cite this repository** (archivo `CITATION.cff`). Autor: Galo Guamán Jaramillo, ORCID [0000-0001-7854-8365](https://orcid.org/0000-0001-7854-8365).

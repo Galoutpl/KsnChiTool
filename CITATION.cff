@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "Si usa este software, por favor cítelo como se indica a continuación. / If you use this software, please cite it as below."
+title: "KsnChiTool: Ksn–Chi–SL and fluvial paleoprofile tool"
+type: software
+version: 2.1.0
+date-released: 2026-12-28
+license: MIT
+repository-code: "https://github.com/Galoutpl/KsnChiTool"
+authors:
+  - family-names: "Guamán Jaramillo"
+    given-names: "Galo"
+    orcid: "https://orcid.org/0000-0001-7854-8365"
+    affiliation: "Universidad Técnica Particular de Loja (UTPL), Departamento de Geociencias, Loja, Ecuador"
+abstract: >-
+  Aplicación de escritorio (Python y tkinter) que calcula el índice de pendiente
+  normalizada del canal (ksn), la transformación chi y el índice de longitud–gradiente (SL)
+  sobre una red de drenaje a partir de un DTM, extrae perfiles de ríos y reconstruye
+  paleoperfiles fluviales en el espacio chi–z. / Desktop application (Python and tkinter)
+  that computes normalized channel steepness (ksn), chi and the stream length–gradient
+  index (SL) over a drainage network from a DEM, extracts river profiles and reconstructs
+  fluvial paleoprofiles in chi–z space.
+keywords:
+  - geomorphology
+  - tectonic geomorphology
+  - river profiles
+  - chi analysis
+  - ksn
+  - paleoprofiles
+  - DEM
